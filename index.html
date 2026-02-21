@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Data Lifecycle — Behind the Algorithm</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@700;800&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    :root {
+      --bg:#04090f; --card:#0b1622; --border:rgba(0,200,255,0.09); --border2:rgba(0,200,255,0.22);
+      --cyan:#00c8ff; --pink:#ff3d6e; --green:#39ff8f; --gold:#ffd166; --purple:#b46fff;
+      --text:#b8d4e0; --muted:#4e6e80; --head:#e4f2f8;
+      --mono:'Space Mono',monospace; --display:'Syne',sans-serif; --body:'DM Sans',sans-serif;
+    }
+    html,body { background:var(--bg); font-family:var(--body); color:var(--text); overflow-x:hidden; }
+
+    body { cursor: none !important; }
+    #cursor { position: fixed; width: 10px; height: 10px; background: #00c8ff; border-radius: 50%; pointer-events: none; z-index: 9999; mix-blend-mode: screen; transform: translate(-50%, -50%); transition: width 0.2s, height 0.2s, background 0.2s; }
+    #cursor-ring { position: fixed; width: 32px; height: 32px; border: 1px solid rgba(0, 200, 255, 0.35); border-radius: 50%; pointer-events: none; z-index: 9998; transform: translate(-50%, -50%); transition: width 0.3s, height 0.3s; }
+
+    .atmos { position:fixed; inset:0; pointer-events:none; z-index:0; }
+    .grid { position:absolute; inset:0; background-image:linear-gradient(rgba(0,200,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(0,200,255,.035) 1px,transparent 1px); background-size:64px 64px; mask-image:radial-gradient(ellipse 90% 80% at 50% 20%,black 5%,transparent 75%); }
+    .glow-a { position:absolute; border-radius:50%; width:700px; height:700px; top:-200px; right:-180px; background:radial-gradient(circle,rgba(0,200,255,.07),transparent 68%); animation:gp 9s ease-in-out infinite; }
+    .glow-b { position:absolute; border-radius:50%; width:500px; height:500px; bottom:20%; left:-100px; background:radial-gradient(circle,rgba(255,61,110,.05),transparent 68%); animation:gp 13s ease-in-out infinite reverse; }
+    .noise { position:absolute; inset:0; opacity:.04; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='4'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E"); }
+    @keyframes gp { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+    .page { position:relative; z-index:1; max-width:900px; margin:0 auto; padding:64px 32px 100px; }
+
+    .page-header { margin-bottom:60px; opacity:0; transform:translateY(16px); animation:fadeUp .7s ease forwards .1s; }
+    .page-eyebrow { font-family:var(--mono); font-size:.6rem; letter-spacing:.22em; text-transform:uppercase; color:var(--cyan); display:flex; align-items:center; gap:12px; margin-bottom:20px; }
+    .page-eyebrow::before { content:''; width:28px; height:1px; background:var(--cyan); opacity:.6; }
+    .page-title { font-family:var(--display); font-weight:800; font-size:clamp(2.4rem,5vw,4rem); line-height:1.1; letter-spacing:-.03em; color:var(--head); margin-bottom:16px; }
+    .page-title span { color:var(--cyan); }
+    .page-intro { font-size:clamp(.95rem,1.5vw,1.05rem); color:var(--muted); line-height:1.8; max-width:640px; margin-bottom:20px; }
+    .outcome-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .outcome-tag { display:inline-flex; align-items:center; gap:7px; font-family:var(--mono); font-size:.53rem; letter-spacing:.1em; text-transform:uppercase; color:var(--cyan); border:1px solid rgba(0,200,255,.25); background:rgba(0,200,255,.06); border-radius:4px; padding:5px 11px; }
+
+    .section { margin-bottom:68px; }
+    .section-label { font-family:var(--mono); font-size:.6rem; letter-spacing:.2em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:14px; margin-bottom:28px; }
+    .section-label::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    .body-text { font-size:.97rem; color:var(--text); line-height:1.85; margin-bottom:18px; }
+    .body-text strong { color:var(--head); font-weight:500; }
+
+    .flow-diagram { display:flex; flex-direction:column; gap:0; margin-bottom:32px; position:relative; }
+    .flow-step { display:flex; align-items:flex-start; gap:24px; padding:26px 28px; border:1px solid var(--border); background:var(--card); border-radius:10px; margin-bottom:16px; position:relative; transition:border-color .3s,transform .3s,box-shadow .3s; cursor:default; }
+    .flow-step:hover { border-color:var(--border2); transform:translateX(8px); box-shadow:0 6px 24px rgba(0,0,0,.3); }
+    .flow-step::before { content:''; position:absolute; top:-16px; left:50%; width:2px; height:16px; background:linear-gradient(to bottom,var(--border2),transparent); }
+    .flow-step:first-child::before { display:none; }
+    
+    .flow-num { font-family:var(--mono); font-size:1.8rem; font-weight:700; flex-shrink:0; width:50px; line-height:1; transition:transform .3s; }
+    .flow-step:hover .flow-num { transform:scale(1.1); }
+    .flow-step:nth-child(1) .flow-num { color:var(--cyan); }
+    .flow-step:nth-child(2) .flow-num { color:var(--pink); }
+    .flow-step:nth-child(3) .flow-num { color:var(--green); }
+    .flow-step:nth-child(4) .flow-num { color:var(--gold); }
+    .flow-step:nth-child(5) .flow-num { color:var(--purple); }
+    
+    .flow-icon { width:48px; height:48px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:transform .3s; }
+    .flow-step:hover .flow-icon { transform:rotate(8deg) scale(1.08); }
+    .flow-icon svg { width:22px; height:22px; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+    .flow-step:nth-child(1) .flow-icon { background:rgba(0,200,255,.1); } .flow-step:nth-child(1) .flow-icon svg { stroke:var(--cyan); }
+    .flow-step:nth-child(2) .flow-icon { background:rgba(255,61,110,.1); } .flow-step:nth-child(2) .flow-icon svg { stroke:var(--pink); }
+    .flow-step:nth-child(3) .flow-icon { background:rgba(57,255,143,.1); } .flow-step:nth-child(3) .flow-icon svg { stroke:var(--green); }
+    .flow-step:nth-child(4) .flow-icon { background:rgba(255,209,102,.1); } .flow-step:nth-child(4) .flow-icon svg { stroke:var(--gold); }
+    .flow-step:nth-child(5) .flow-icon { background:rgba(180,100,255,.1); } .flow-step:nth-child(5) .flow-icon svg { stroke:var(--purple); }
+    
+    .flow-content { flex:1; }
+    .flow-content h3 { font-family:var(--display); font-weight:700; font-size:1.15rem; color:var(--head); margin-bottom:8px; transition:color .3s; }
+    .flow-step:hover .flow-content h3 { color:#fff; }
+    .flow-content p { font-size:.88rem; color:var(--muted); line-height:1.7; margin-bottom:10px; }
+    .flow-example { font-family:var(--mono); font-size:.72rem; color:var(--text); background:rgba(0,200,255,.04); border-left:2px solid var(--cyan); padding:8px 12px; border-radius:0 4px 4px 0; margin-top:10px; }
+    .flow-step:nth-child(2) .flow-example { border-color:var(--pink); background:rgba(255,61,110,.04); }
+    .flow-step:nth-child(3) .flow-example { border-color:var(--green); background:rgba(57,255,143,.04); }
+    .flow-step:nth-child(4) .flow-example { border-color:var(--gold); background:rgba(255,209,102,.04); }
+    .flow-step:nth-child(5) .flow-example { border-color:var(--purple); background:rgba(180,100,255,.04); }
+
+    .example-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:28px; }
+    .ex-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:22px; transition:border-color .3s,transform .3s,box-shadow .3s; cursor:default; }
+    .ex-card:hover { border-color:var(--border2); transform:translateY(-4px); box-shadow:0 8px 24px rgba(0,0,0,.3); }
+    .ex-card h4 { font-family:var(--display); font-weight:700; font-size:1rem; color:var(--head); margin-bottom:10px; }
+    .ex-card p { font-size:.84rem; color:var(--muted); line-height:1.65; }
+    .ex-card-tag { font-family:var(--mono); font-size:.52rem; letter-spacing:.1em; text-transform:uppercase; padding:3px 8px; border-radius:3px; display:inline-block; margin-top:10px; }
+    .ex-card:nth-child(1) .ex-card-tag { color:var(--cyan); background:rgba(0,200,255,.08); border:1px solid rgba(0,200,255,.2); }
+    .ex-card:nth-child(2) .ex-card-tag { color:var(--pink); background:rgba(255,61,110,.08); border:1px solid rgba(255,61,110,.2); }
+
+    @keyframes fadeUp { to { opacity:1; transform:none; } }
+    @media(max-width:640px) { .page{padding:48px 18px 80px} .example-grid{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+
+<div id="cursor"></div>
+<div id="cursor-ring"></div>
+
+<script>
+  (function() {
+    const cursor = document.getElementById('cursor');
+    const cursorRing = document.getElementById('cursor-ring');
+    if (!cursor || !cursorRing) {
+      const c = document.createElement('div'); c.id = 'cursor'; document.body.appendChild(c);
+      const r = document.createElement('div'); r.id = 'cursor-ring'; document.body.appendChild(r);
+    }
+    const cur = document.getElementById('cursor');
+    const ring = document.getElementById('cursor-ring');
+    let mouseX = 0, mouseY = 0;
+    let ringX = 0, ringY = 0;
+    document.addEventListener('mousemove', (e) => {
+      mouseX = e.clientX; mouseY = e.clientY;
+      cur.style.left = mouseX + 'px'; cur.style.top = mouseY + 'px';
+    });
+    function animateRing() {
+      ringX += (mouseX - ringX) * 0.11;
+      ringY += (mouseY - ringY) * 0.11;
+      ring.style.left = ringX + 'px';
+      ring.style.top = ringY + 'px';
+      requestAnimationFrame(animateRing);
+    }
+    animateRing();
+    const interactiveElements = 'button, a, .clickable, .flow-step, .ex-card';
+    document.addEventListener('mouseover', (e) => {
+      if (e.target.matches(interactiveElements) || e.target.closest(interactiveElements)) {
+        cur.style.width = '18px'; cur.style.height = '18px'; cur.style.background = 'rgba(0, 200, 255, 0.3)';
+        ring.style.width = '48px'; ring.style.height = '48px';
+      }
+    });
+    document.addEventListener('mouseout', (e) => {
+      if (e.target.matches(interactiveElements) || e.target.closest(interactiveElements)) {
+        cur.style.width = '10px'; cur.style.height = '10px'; cur.style.background = '#00c8ff';
+        ring.style.width = '32px'; ring.style.height = '32px';
+      }
+    });
+  })();
+</script>
+
+<div class="atmos">
+  <div class="grid"></div><div class="glow-a"></div><div class="glow-b"></div><div class="noise"></div>
+</div>
+
+<div class="page">
+
+  <div class="page-header">
+    <p class="page-eyebrow">Data Lifecycle</p>
+    <h1 class="page-title">How Your Data <span>Flows</span></h1>
+    <p class="page-intro">You doesn't just there in data bases, but moves through a multistage lifecycle. This page tracks the journey that your data takes from the moment you click something to the moment you see a targeted ad.</p>
+    <div class="outcome-row">
+      <span class="outcome-tag"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>EC-11-04 — data in enterprise systems</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <p class="section-label">01 // The five-stage data lifecycle</p>
+    <p class="body-text">Every enterprise data system including google, ticktok, amazon, or meta, follows the same fundamental lifecycle.</p>
+
+    <div class="flow-diagram">
+      <div class="flow-step">
+        <div class="flow-num">01</div>
+        <div class="flow-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg></div>
+        <div class="flow-content">
+          <h3>Collection</h3>
+          <p>Raw data is collected at every point of interaction. This includes thing like clicks, scrolls, searches, locations, video watch time, purchase history, and even sometimes your hover behaviour.</p>
+          <div class="flow-example">Example: On Tiktok when you pause a video for 3 seconds before scrolling, it gets logged as engagement data</div>
+        </div>
+      </div>
+
+      <div class="flow-step">
+        <div class="flow-num">02</div>
+        <div class="flow-icon"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div>
+        <div class="flow-content">
+          <h3>Storage</h3>
+          <p>In this stage, raw data is stored in distrubuted cloud infrastructure such as AWS, google cloud and Azure. Data is usually retained undefinetely unless legally required to be deleted.</p>
+          <div class="flow-example">Example: Your Instagram likes from 2018 are still stored in Meta's data warehouses and contribute to your current advertising profile.</div>
+        </div>
+      </div>
+
+      <div class="flow-step">
+        <div class="flow-num">03</div>
+        <div class="flow-icon"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+        <div class="flow-content">
+          <h3>Processing & Enrichment</h3>
+          <p>In this stage, the raw data is cleaned, and made better by cross referencing width external data records. A single user's profile can me merged across lots of data sources by combining browsing histroy, purchase trends, location data, and also social connections into one unified big profile.</p>
+          <div class="flow-example">Example: Data brokers like Acxiom merge your online activity with credit card transaction records, creating profiles containing 1,500+ attributes per person.</div>
+        </div>
+      </div>
+
+      <div class="flow-step">
+        <div class="flow-num">04</div>
+        <div class="flow-icon"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/><line x1="10" y1="7" x2="10" y2="4"/><line x1="14" y1="7" x2="14" y2="4"/><line x1="10" y1="20" x2="10" y2="17"/><line x1="14" y1="20" x2="14" y2="17"/><line x1="7" y1="10" x2="4" y2="10"/><line x1="7" y1="14" x2="4" y2="14"/><line x1="20" y1="10" x2="17" y2="10"/><line x1="20" y1="14" x2="17" y2="14"/></svg></div>
+        <div class="flow-content">
+          <h3>Analysis</h3>
+          <p>In this stage, machine models are used to analyse processed data to predict your behavior such as what you are likely to buy or click on next. The models are always being retrained on you as more data arrives, which improves prediction accuracy over time. This is the <strong>intelligance layer</strong> behind the enterprise systems.</p>
+          <div class="flow-example">Example: Spotify's recommendation algorithm analyses billions of listening patterns to predict which song you'll want to hear next, often before you know yourself.</div>
+        </div>
+      </div>
+
+      <div class="flow-step">
+        <div class="flow-num">05</div>
+        <div class="flow-icon"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.59 3.47A2 2 0 0 1 3.56 1.29h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.72a16 16 0 0 0 6 6l.91-.91a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 21.73 16z"/></svg></div>
+        <div class="flow-content">
+          <h3>Output & Monetisation</h3>
+          <p>The information is then sold on real time bidding systems. In a matter of miliseconds between you requesting to load a page and it loading, and action happens behind the scenes which determines what advertiser's ad you see. Your profile that has been created from before also has a impact on the ad you see. This process runs over 8 million times per second globally.</p>
+          <div class="flow-example">Example: When you visit a news site, your profile is instantly auctioned to hundreds of advertisers. The highest bidder's ad appears on your screen, all in under 100 milliseconds.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <p class="section-label">02 // Real-world case studies</p>
+    <p class="body-text">The lifecycle isn't only something that is talked about on paper, its running right now, on every platform you use. Here are two examples of how this process works in practice.</p>
+
+    <div class="example-grid">
+      <div class="ex-card">
+        <h4>Google Search → YouTube Ads</h4>
+        <p>You search "cheap flights to Bali" on Google. Within seconds, this search is stored, processed and merged with your location data, past travel history and income bracket (inferred from browsing behaviour). An hour later, you open YouTube and see ads for Bali hotels, even though you never told YouTube about your search. This is cross-platform data integration in action.</p>
+        <span class="ex-card-tag">Cross-platform tracking</span>
+      </div>
+      <div class="ex-card">
+        <h4>TikTok Watch Time → Product Placement</h4>
+        <p>You watch 15 videos about fitness routines. TikTok's algorithm recommends more fitness content but also it also flags your profile to protein powder brands, gym equipment sellers and wellness influencers. Within days, your For You Page is full of sponsored content tailored to your inferred interests. You didn't opt in but, the system learned what you wanted by watching what you watched.</p>
+        <span class="ex-card-tag">Behavioural inference</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>
